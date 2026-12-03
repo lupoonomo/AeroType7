@@ -3117,12 +3117,26 @@
     function centerOrCascadeWindow(appName) {
       const m = appMeta[appName];
       if (m.placed) return;
+      const stageRect = elStage.getBoundingClientRect();
       const stageW = elStage.clientWidth || 960;
-      const winW = Math.min(m.win.offsetWidth || 720, stageW);
-      const baseLeft = Math.max(0, Math.round((stageW - winW) / 2));
-      const offset = appName === "welcome" || appName === "typing" ? 0 : appName === "shop" ? 28 : appName === "bubbles" ? 16 : 56;
-      const left = Math.max(0, Math.min(baseLeft + offset, Math.max(0, stageW - winW)));
-      const top = appName === "welcome" ? 16 : appName === "typing" ? 4 : appName === "shop" ? 28 : appName === "bubbles" ? 12 : 52;
+      const winW = m.win.offsetWidth || 720;
+      const winH = m.win.offsetHeight || 420;
+      if (appName === "welcome") {
+        const minLeft = 8 - stageRect.left;
+        const maxLeft = Math.max(minLeft, window.innerWidth - 8 - stageRect.left - winW);
+        const minTop = 8 - stageRect.top;
+        const maxTop = Math.max(minTop, window.innerHeight - 44 - 8 - stageRect.top - winH);
+        const trueLeft = Math.round((window.innerWidth - winW) / 2 - stageRect.left);
+        const trueTop = Math.round((window.innerHeight - 44 - winH) / 2 - stageRect.top);
+        m.win.style.left = `${Math.max(minLeft, Math.min(maxLeft, trueLeft))}px`;
+        m.win.style.top = `${Math.max(minTop, Math.min(maxTop, trueTop))}px`;
+        m.placed = true;
+        return;
+      }
+      const baseLeft = Math.max(0, Math.round((stageW - Math.min(winW, stageW)) / 2));
+      const offset = appName === "typing" ? 0 : appName === "shop" ? 28 : appName === "bubbles" ? 16 : 56;
+      const left = Math.max(0, Math.min(baseLeft + offset, Math.max(0, stageW - Math.min(winW, stageW))));
+      const top = appName === "typing" ? 4 : appName === "shop" ? 28 : appName === "bubbles" ? 12 : 52;
       m.win.style.left = `${left}px`;
       m.win.style.top = `${top}px`;
       m.placed = true;
