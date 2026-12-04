@@ -1100,7 +1100,7 @@ a, button, label[for], .aero-btn, .aero-key, .desktop-icon, .taskbar-pill, .win7
   touch-action: none;
   border: 1px solid transparent;
   border-radius: 3px;
-  transition: transform 0.12s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: left 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.12s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .desktop-icon:hover {

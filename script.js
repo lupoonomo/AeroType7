@@ -3532,40 +3532,101 @@ function persistIconPositions() {
   } catch (_) {}
 }
 
+const DESKTOP_ICON_GRID = {
+  padX: 12,
+  padY: 12,
+  colStep: 88,
+  rowStep: 96,
+  cellW: 76
+};
+
+function getDesktopIconGridMetrics() {
+  const areaW = (elDesktopArea && elDesktopArea.clientWidth) || window.innerWidth;
+  const areaH = (elDesktopArea && elDesktopArea.clientHeight) || (window.innerHeight - 44);
+  const { padX, padY, colStep, rowStep, cellW } = DESKTOP_ICON_GRID;
+  const maxCols = Math.max(1, Math.floor((areaW - padX - cellW - 4) / colStep) + 1);
+  const maxRows = Math.max(1, Math.floor((areaH - padY * 2) / rowStep));
+  return { areaW, areaH, padX, padY, colStep, rowStep, maxCols, maxRows };
+}
+
+function cellToIconPosition(col, row, metrics) {
+  return {
+    left: Math.round(metrics.padX + col * metrics.colStep),
+    top: Math.round(metrics.padY + row * metrics.rowStep)
+  };
+}
+
+function clampIconGridCell(col, row, metrics) {
+  return {
+    col: Math.max(0, Math.min(metrics.maxCols - 1, col)),
+    row: Math.max(0, Math.min(metrics.maxRows - 1, row))
+  };
+}
+
+function snapCoordsToGridCell(left, top, metrics) {
+  const rawCol = Math.round((left - metrics.padX) / metrics.colStep);
+  const rawRow = Math.round((top - metrics.padY) / metrics.rowStep);
+  return clampIconGridCell(rawCol, rawRow, metrics);
+}
+
+function findNearestFreeGridCell(targetLeft, targetTop, occupiedCells, metrics) {
+  const preferred = snapCoordsToGridCell(targetLeft, targetTop, metrics);
+  const prefKey = `${preferred.col},${preferred.row}`;
+  if (!occupiedCells.has(prefKey)) {
+    return { ...preferred, ...cellToIconPosition(preferred.col, preferred.row, metrics) };
+  }
+
+  let bestCell = null;
+  let bestDist = Infinity;
+  for (let c = 0; c < metrics.maxCols; c++) {
+    for (let r = 0; r < metrics.maxRows; r++) {
+      const key = `${c},${r}`;
+      if (occupiedCells.has(key)) continue;
+      const pos = cellToIconPosition(c, r, metrics);
+      const dist = (pos.left - targetLeft) ** 2 + (pos.top - targetTop) ** 2;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestCell = { col: c, row: r, ...pos };
+      }
+    }
+  }
+
+  if (bestCell) return bestCell;
+  return { ...preferred, ...cellToIconPosition(preferred.col, preferred.row, metrics) };
+}
+
 function layoutDesktopIcons() {
   const icons = Array.from(document.querySelectorAll(".desktop-icon"));
   if (!elDesktopArea || icons.length === 0) return;
-  const areaW = elDesktopArea.clientWidth || window.innerWidth;
-  const areaH = elDesktopArea.clientHeight || (window.innerHeight - 44);
-  const pad = 12;
-  const colW = 88;
-  const rowStep = 94;
-  const maxRows = Math.max(1, Math.floor((areaH - pad * 2) / rowStep));
+  const metrics = getDesktopIconGridMetrics();
+  const occupied = new Set();
 
-  icons.forEach((icon, idx) => {
-    const iconW = icon.offsetWidth || 80;
-    const iconH = icon.offsetHeight || 84;
+  // Place user-saved icons first so they retain priority for their snapped cells
+  icons.forEach((icon) => {
     const saved = savedIconPositions[icon.id];
-    let left;
-    let top;
-    if (saved && typeof saved.left === "number" && typeof saved.top === "number") {
-      left = saved.left;
-      top = saved.top;
-    } else {
-      const col = Math.floor(idx / maxRows);
-      const row = idx % maxRows;
-      left = pad + col * colW;
-      top = pad + row * rowStep;
-    }
-    left = Math.max(4, Math.min(Math.max(4, areaW - iconW - 4), left));
-    top = Math.max(4, Math.min(Math.max(4, areaH - iconH - 4), top));
-    icon.style.left = `${Math.round(left)}px`;
-    icon.style.top = `${Math.round(top)}px`;
+    if (!saved || typeof saved.left !== "number" || typeof saved.top !== "number") return;
+    const cell = findNearestFreeGridCell(saved.left, saved.top, occupied, metrics);
+    occupied.add(`${cell.col},${cell.row}`);
+    icon.style.left = `${cell.left}px`;
+    icon.style.top = `${cell.top}px`;
+  });
+
+  // Place remaining icons in default column-major grid order
+  icons.forEach((icon, idx) => {
+    const saved = savedIconPositions[icon.id];
+    if (saved && typeof saved.left === "number" && typeof saved.top === "number") return;
+    const defaultCol = Math.floor(idx / metrics.maxRows);
+    const defaultRow = idx % metrics.maxRows;
+    const preferredPos = cellToIconPosition(defaultCol, defaultRow, metrics);
+    const cell = findNearestFreeGridCell(preferredPos.left, preferredPos.top, occupied, metrics);
+    occupied.add(`${cell.col},${cell.row}`);
+    icon.style.left = `${cell.left}px`;
+    icon.style.top = `${cell.top}px`;
   });
 }
 
 function initMovableDesktopIcons() {
-  const icons = document.querySelectorAll(".desktop-icon");
+  const icons = Array.from(document.querySelectorAll(".desktop-icon"));
   icons.forEach((icon) => {
     let suppressClick = false;
     icon.addEventListener("click", (e) => {
@@ -3606,13 +3667,32 @@ function initMovableDesktopIcons() {
       function onUp() {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
         if (dragging) {
           icon.classList.remove("icon-dragging");
+          void icon.offsetWidth;
           suppressClick = true;
           setTimeout(() => { suppressClick = false; }, 120);
+
+          const metrics = getDesktopIconGridMetrics();
+          const occupied = new Set();
+          icons.forEach((other) => {
+            if (other === icon) return;
+            const oLeft = parseFloat(other.style.left || "12");
+            const oTop = parseFloat(other.style.top || "12");
+            const cell = snapCoordsToGridCell(oLeft, oTop, metrics);
+            occupied.add(`${cell.col},${cell.row}`);
+          });
+
+          const dropLeft = parseFloat(icon.style.left || String(origLeft));
+          const dropTop = parseFloat(icon.style.top || String(origTop));
+          const snapped = findNearestFreeGridCell(dropLeft, dropTop, occupied, metrics);
+          icon.style.left = `${snapped.left}px`;
+          icon.style.top = `${snapped.top}px`;
+
           savedIconPositions[icon.id] = {
-            left: parseFloat(icon.style.left || "12"),
-            top: parseFloat(icon.style.top || "12")
+            left: snapped.left,
+            top: snapped.top
           };
           persistIconPositions();
         }
@@ -3620,6 +3700,7 @@ function initMovableDesktopIcons() {
 
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
     });
   });
 }
