@@ -1,0 +1,10 @@
+{
+  "name": "aerotype-7",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AeroType 7 — Windows 7 Typing Studio",
+  "scripts": {
+    "dev": "node dev-server.js",
+    "start": "node dev-server.js"
+  }
+}
